@@ -228,6 +228,7 @@ function desenharPainel() {
   const venc = ALL.filter(r => r.prazo_retorno && r.prazo_retorno <= hoje && !["Resolvida", "Orientação prestada"].includes(r.status)).length;
   tela(`<h1>${esc(me.perfil)}: ${esc(me.nome_guerra || "")}</h1>
   ${me.perfil !== "Supervisor" ? `<button onclick="ir(relatorio)">📥 BAIXAR RELATÓRIO</button>` : ""}
+  ${me.perfil === "Administrador" ? `<button onclick="ir(adm)">🛠️ ADMINISTRAÇÃO</button>` : ""}
   <div class="grade">${STATUS.map(s => `<button class="${F.status === s ? "" : "sec"}" onclick="filtrar('status','${s}')"><span class="n">${n(s)}</span>${s}</button>`).join("")}
   ${me.perfil !== "Supervisor" ? `<button class="sec" onclick="alert('Demandas com prazo vencido ou para hoje: ${venc}')"><span class="n">${venc}</span>Prazo próximo ou vencido</button>` : ""}</div>
   <h2>Filtros</h2>
@@ -338,6 +339,54 @@ async function redefinirOk(m) {
     const t = e?.message || "";
     redefinir(/sem_conta/.test(t) ? "Este vigilante ainda não criou o acesso. Ele deve fazer o primeiro acesso." : /sem_permissao/.test(t) ? "Você não pode redefinir a senha desta matrícula." : msgErro(e));
   }
+}
+
+// ---------- Administração (só Administrador) ----------
+const opEq = sel => `<option value="">— nenhuma —</option>${[1, 2, 3, 4, 5].map(n => `<option ${sel === "Equipe " + n ? "selected" : ""}>Equipe ${n}</option>`).join("")}`;
+function adm() {
+  tela(`<h1>Administração</h1>
+  <button onclick="ir(cobertura)">🔁 COBERTURA DE FÉRIAS</button>
+  <button onclick="ir(cadastro2)">✏️ EQUIPE OU SITUAÇÃO DE UMA MATRÍCULA</button>`);
+}
+async function cobertura(msg = "") {
+  carregando();
+  try {
+    const d = checar(await sb.from("vigilantes_autorizados").select("matricula,nome_completo,nome_guerra,equipe_cobertura").eq("perfil", "Supervisor").is("equipe", null));
+    tela(`<h1>Cobertura de férias</h1>${msg ? aviso(msg, "s") : ""}<p class="dica">Escolha a equipe que o supervisor está cobrindo agora. Para encerrar a cobertura, escolha “nenhuma”.</p>` +
+      (d.length ? d.map(r => `<div class="card"><b>${esc(r.nome_guerra || r.nome_completo)}</b> (${esc(r.matricula)})<br>Cobrindo agora: <b>${esc(r.equipe_cobertura || "nenhuma")}</b>
+      <select id="cb_${esc(r.matricula)}" style="margin-top:8px">${opEq(r.equipe_cobertura)}</select>
+      <button onclick="salvarCob('${esc(r.matricula)}')">SALVAR</button></div>`).join("") : `<div class="card">Nenhum supervisor de cobertura cadastrado.</div>`));
+  } catch (e) { tela(aviso(msgErro(e))); }
+}
+async function salvarCob(m) {
+  try {
+    checar(await sb.from("vigilantes_autorizados").update({ equipe_cobertura: $("#cb_" + m).value || null, updated_at: new Date().toISOString() }).eq("matricula", m));
+    cobertura("Cobertura salva.");
+  } catch (e) { alert(msgErro(e)); }
+}
+function cadastro2(erro = "") {
+  tela(`<h1>Equipe ou situação</h1>${erro ? aviso(erro) : ""}<label for="am">Matrícula</label><input id="am" autocapitalize="off"><button onclick="cad2Abrir()">CONTINUAR</button>`);
+}
+async function cad2Abrir(msg = "", m0 = "") {
+  const m = m0 || $("#am").value.trim();
+  if (!m) return cadastro2("Digite a matrícula.");
+  carregando();
+  try {
+    const r = checar(await sb.from("vigilantes_autorizados").select("matricula,nome_completo,nome_guerra,perfil,equipe,situacao").eq("matricula", m).maybeSingle());
+    if (!r) return cadastro2("Matrícula não encontrada.");
+    tela(`<h1>${esc(r.nome_guerra || r.nome_completo)}</h1>${msg ? aviso(msg, "s") : ""}<div class="card">Matrícula ${esc(r.matricula)} · ${esc(r.perfil)}</div>
+    <label for="ae">Equipe</label><select id="ae">${opEq(r.equipe)}</select>
+    <label for="as">Situação</label><select id="as">${["Ativo", "Inativo", "Desligado"].map(s => `<option ${s === r.situacao ? "selected" : ""}>${s}</option>`).join("")}</select>
+    <button onclick="cad2Salvar('${esc(r.matricula)}')">SALVAR</button>`);
+  } catch (e) { cadastro2(msgErro(e)); }
+}
+async function cad2Salvar(m) {
+  const s = $("#as").value;
+  if (s !== "Ativo" && !confirm("Esta pessoa perderá o acesso ao portal. Confirmar?")) return;
+  try {
+    checar(await sb.from("vigilantes_autorizados").update({ equipe: $("#ae").value || null, situacao: s, updated_at: new Date().toISOString() }).eq("matricula", m));
+    cad2Abrir("Alteração salva.", m);
+  } catch (e) { alert(msgErro(e)); }
 }
 
 // ---------- Relatório (Preposto, Chefe, Administrador) ----------
