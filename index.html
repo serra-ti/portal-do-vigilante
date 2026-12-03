@@ -105,7 +105,7 @@ async function abrirSessao() {
 }
 async function sair() { await sb.auth.signOut(); entrada(); }
 function esqueci() {
-  tela(`<h1>Esqueci minha senha</h1><div class="card">Procure o Preposto ou o administrador. Eles geram uma senha provisória para você. Ao entrar com ela, o portal pede para você criar uma senha nova, só sua.</div>`);
+  tela(`<h1>Esqueci minha senha</h1><div class="card">Procure o Preposto ou o Chefe de Vigilância. Eles geram uma senha provisória para você. Ao entrar com ela, o portal pede para você criar uma senha nova, só sua.</div>`);
 }
 
 // ---------- Primeiro acesso (supervisão) ----------
@@ -164,7 +164,7 @@ function desenharPainel() {
   <div id="lista"></div>
   ${!sup ? `<button onclick="ir(relatorio)">📊 RELATÓRIO E GRÁFICOS</button>` : ""}
   ${me.perfil === "Administrador" ? `<button class="sec" onclick="ir(adm)">🛠️ ADMINISTRAÇÃO</button>` : ""}
-  ${me.perfil === "Preposto" || me.perfil === "Administrador" ? `<button class="sec" onclick="ir(redefinir)">🔑 REDEFINIR SENHA DE UM USUÁRIO</button>` : ""}
+  ${me.perfil !== "Supervisor" ? `<button class="sec" onclick="ir(redefinir)">🔑 REDEFINIR SENHA DE UM USUÁRIO</button>` : ""}
   <button class="sec" onclick="ir(ajuda)">❓ COMO USAR (PASSO A PASSO)</button>
   <button class="sec" onclick="ir(() => trocarSenha(false))">🔒 TROCAR MINHA SENHA</button>
   <button class="sec" onclick="painel()">ATUALIZAR</button><button class="sec" onclick="sair()">SAIR</button>
@@ -430,7 +430,7 @@ function baixarPng() {
 
 // ---------- Ajuda (passo a passo) ----------
 const AJUDA = {
-  pa: ["Primeiro acesso (só uma vez)", ["Abra o link do portal no navegador do celular.", "Toque em “CRIAR MEU ACESSO (PRIMEIRO ACESSO)”.", "Digite a sua matrícula.", "Escreva o seu nome de guerra, só com letras.", "Crie uma senha com pelo menos 6 caracteres e repita a senha.", "Toque em “CRIAR MEU ACESSO”. Depois é só entrar com matrícula e senha."], "Esqueceu a senha? Procure o Preposto ou o administrador."],
+  pa: ["Primeiro acesso (só uma vez)", ["Abra o link do portal no navegador do celular.", "Toque em “CRIAR MEU ACESSO (PRIMEIRO ACESSO)”.", "Digite a sua matrícula.", "Escreva o seu nome de guerra, só com letras.", "Crie uma senha com pelo menos 6 caracteres e repita a senha.", "Toque em “CRIAR MEU ACESSO”. Depois é só entrar com matrícula e senha."], "Esqueceu a senha? Procure o Preposto ou o Chefe de Vigilância."],
   fr: ["Registrar um chamado", ["Toque em “NOVO CHAMADO”.", "Toque no nome do vigilante. Se não aparecer, digite o nome ou a matrícula na busca.", "Toque no assunto: atraso de pagamento, vale-alimentação, vale-transporte, pensão alimentícia, descontos indevidos ou outros.", "Digite o número do chamado que o vigilante abriu na empresa (Chamado#).", "Confira a data em que ele abriu o chamado.", "Toque em “SALVAR CHAMADO”."], "Registre enquanto estiver atendendo o vigilante. É mais rápido e mais exato."],
   vr: ["Acompanhar e encerrar", ["Na tela inicial, toque em Aberto, Em andamento ou Resolvido para filtrar.", "Toque no chamado para abrir.", "Em “Situação do chamado”, toque em EM ANDAMENTO enquanto você acompanha.", "Quando a empresa resolver, toque em RESOLVIDO e confirme.", "Para anotar algo só da supervisão, use “Observações internas”."], "Digitou o número errado? Corrija em “Corrigir o número do chamado”."]
 };
