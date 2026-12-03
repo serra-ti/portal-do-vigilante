@@ -49,8 +49,8 @@ a{color:var(--azul);font-weight:700}.centro{text-align:center}
 const SUPABASE_URL = "https://awxzrcrfscnryetzkoni.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF3eHpyY3Jmc2NucnlldHprb25pIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU1NTcyMDcsImV4cCI6MjExMTEzMzIwN30.4PG2oVIyeKVpAedP8J0KOVsU8WEr33dlKfn8fkFVPiQ";
 
-const STATUS = ["Nova","Em atendimento pelo supervisor","Orientação prestada","Encaminhada ao Preposto","Aguardando retorno do Preposto","Resolvida","Reaberta"];
-const CATS = [["Pagamento","💰"],["Vale-transporte","🚌"],["Vale-alimentação","🍽️"],["Pensão alimentícia","👪"],["Empréstimo","🏦"],["Outro assunto","✉️"]];
+const STATUS = ["Aberto", "Em andamento", "Resolvido"];
+const CATS = [["Atraso de pagamento", "💰"], ["Vale-alimentação", "🍽️"], ["Vale-transporte", "🚌"], ["Pensão alimentícia", "👪"], ["Descontos indevidos", "➖"], ["Outros", "✉️"]];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const dt = s => s ? new Date(s).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"}) : "";
@@ -99,145 +99,75 @@ async function abrirSessao() {
   const d = checar(await sb.rpc("meu_perfil"));
   if (!d || !d.length) { await sb.auth.signOut(); return entrada("Acesso não autorizado. Procure a supervisão."); }
   me = d[0];
+  if (me.perfil === "Vigilante") { await sb.auth.signOut(); return entrada("O portal é de uso da supervisão."); }
   if (me.trocar_senha) return raiz(() => trocarSenha(true));
-  raiz(me.perfil === "Vigilante" ? inicioVig : painel);
+  raiz(painel);
 }
 async function sair() { await sb.auth.signOut(); entrada(); }
 function esqueci() {
-  tela(`<h1>Esqueci minha senha</h1><div class="card">Procure o seu supervisor. Ele gera uma senha provisória para você. Ao entrar com ela, o portal pede para você criar uma senha nova, só sua.</div>`);
+  tela(`<h1>Esqueci minha senha</h1><div class="card">Procure o Preposto ou o administrador. Eles geram uma senha provisória para você. Ao entrar com ela, o portal pede para você criar uma senha nova, só sua.</div>`);
 }
 
-// ---------- Primeiro acesso ----------
-let EQ = null;
-async function cadastro(erro = "", v = {}) {
-  if (!EQ) {
-    carregando();
-    try { EQ = checar(await sb.rpc("listar_equipes")); } catch (e) { return tela(aviso(msgErro(e)) + `<button onclick="cadastro()">TENTAR DE NOVO</button>`); }
-    $("#voltar").hidden = false;
-  }
-  const g = {}; EQ.forEach(x => (g[x.equipe] = g[x.equipe] || []).push(x));
-  tela(`<h1>Primeiro acesso</h1>${erro ? aviso(erro) : ""}
+// ---------- Primeiro acesso (supervisão) ----------
+function cadastro(erro = "", v = {}) {
+  tela(`<h1>Primeiro acesso</h1><p class="dica">Acesso da supervisão.</p>${erro ? aviso(erro) : ""}
   <label for="m">Matrícula</label><input id="m" value="${esc(v.m)}" autocapitalize="off">
   <label for="ng">Nome de guerra</label><input id="ng" value="${esc(v.ng)}">
   <p class="dica">Informe o nome pelo qual é conhecido no posto.</p>
-  <label>Em qual equipe você trabalha?</label>
-  ${Object.keys(g).map(e => `<label class="chk card"><input type="radio" name="eq" value="${esc(e)}" ${v.e === e ? "checked" : ""}><span>${esc(e)}<br><span class="dica">Supervisores: ${g[e].map(x => esc(x.matricula) + (x.nome_guerra ? " – " + esc(x.nome_guerra) : "")).join(" · ")}</span></span></label>`).join("") || `<p class="dica">Nenhuma equipe cadastrada. Procure a supervisão.</p>`}
   <label for="s1">Criar senha (mínimo 6 caracteres)</label><input id="s1" type="password" data-pw autocomplete="new-password">
   <label for="s2">Confirmar senha</label><input id="s2" type="password" data-pw autocomplete="new-password">
   <label class="chk"><input type="checkbox" onchange="mostrar(this)"> Mostrar a senha</label>
   <button id="bt" onclick="criarAcesso()">CRIAR MEU ACESSO</button>`);
 }
 async function criarAcesso() {
-  const m = $("#m").value.trim(), ng = $("#ng").value.trim().replace(/\s+/g, " "), s1 = $("#s1").value, s2 = $("#s2").value, e = document.querySelector('input[name=eq]:checked')?.value || "", v = { m, ng, e };
+  const m = $("#m").value.trim(), ng = $("#ng").value.trim().replace(/\s+/g, " "), s1 = $("#s1").value, s2 = $("#s2").value, v = { m, ng };
+  const nao = "Matrícula não localizada ou não autorizada. Procure a supervisão.";
   if (!m) return cadastro("Informe a matrícula.", v);
   if (!ng) return cadastro("Informe o nome de guerra.", v);
   if (!/^[A-Za-zÀ-ÿ ]+$/.test(ng)) return cadastro("O nome de guerra deve ter apenas letras e espaços.", v);
-  if (!e) return cadastro("Escolha a sua equipe.", v);
   if (s1.length < 6) return cadastro("A senha deve ter pelo menos 6 caracteres.", v);
   if (s1 !== s2) return cadastro("As senhas não são iguais.", v);
-  if (!/^[A-Za-z0-9]+$/.test(m)) return cadastro("Matrícula não localizada ou não autorizada. Procure a supervisão.", v);
+  if (!/^[A-Za-z0-9]+$/.test(m)) return cadastro(nao, v);
   $("#bt").disabled = true;
   try {
-    const { data, error } = await sb.auth.signUp({ email: mail(m), password: s1, options: { data: { matricula: m, nome_guerra: ng, equipe: e } } });
+    const { data, error } = await sb.auth.signUp({ email: mail(m), password: s1, options: { data: { matricula: m, nome_guerra: ng } } });
     if (error) {
       if (/fetch|network/i.test(error.message)) return cadastro(msgErro(error), v);
       if (/already/i.test(error.message)) return cadastro("Esta matrícula já tem acesso. Volte e entre com a sua senha.", v);
-      return cadastro("Matrícula não localizada ou não autorizada. Procure a supervisão.", v);
+      return cadastro(nao, v);
     }
     tela(`<h1>Acesso criado</h1>${aviso("Acesso criado com sucesso.", "s")}<button onclick="${data.session ? "abrirSessao()" : "entrada()"}">CONTINUAR</button>`, { semVoltar: true });
   } catch (e) { cadastro(msgErro(e), v); }
 }
 
-// ---------- Vigilante ----------
-function inicioVig() {
-  tela(`<h1>Olá, ${esc(me.nome_guerra)}</h1>
-  <button onclick="ir(categorias)">✍️ FAZER RECLAMAÇÃO</button>
-  <button onclick="ir(minhas)">📋 MINHAS RECLAMAÇÕES</button>
-  <button class="sec" onclick="ir(ajuda)">❓ COMO USAR (PASSO A PASSO)</button>
-  <button class="sec" onclick="ir(() => trocarSenha(false))">🔒 TROCAR MINHA SENHA</button>
-  <button class="sec" onclick="sair()">🚪 SAIR</button>
-  <p class="centro"><a href="#" onclick="ir(privacidade);return false">Privacidade</a></p>`, { semVoltar: true });
-}
-function categorias() {
-  tela(`<h1>Qual é o assunto?</h1><div class="cats">${CATS.map(([c, i], k) => `<button onclick="ir(()=>formulario(${k}))"><span>${i}</span>${esc(c)}</button>`).join("")}</div>`);
-}
-function formulario(k, erro = "") {
-  const c = CATS[k];
-  tela(`<h1>${c[1]} ${esc(c[0])}</h1>${erro ? aviso(erro) : ""}
-  <label for="rel">Explique rapidamente o que aconteceu</label>
-  <textarea id="rel" maxlength="1500"></textarea>
-  <p class="dica">Ex.: Meu vale-transporte ainda não foi creditado.</p>
-  <label for="dp">Data aproximada do problema (opcional)</label><input id="dp" type="date">
-  <label class="chk"><input id="ok" type="checkbox"> Confirmo que as informações são verdadeiras.</label>
-  <button id="bt" onclick="enviar(${k})">ENVIAR RECLAMAÇÃO</button>`);
-}
-async function enviar(k) {
-  const rel = $("#rel").value.trim(), dp = $("#dp").value || null;
-  if (rel.length < 5) return formulario(k, "Escreva o que aconteceu.");
-  if (!$("#ok").checked) return formulario(k, "Marque a confirmação de que as informações são verdadeiras.");
-  $("#bt").disabled = true;
-  try {
-    const r = checar(await sb.from("reclamacoes").insert({ categoria: CATS[k][0], relato: rel, data_problema: dp }).select("protocolo,status").single());
-    tela(`<h1>Pronto!</h1>${aviso("Reclamação enviada com sucesso.", "s")}
-    <div class="card"><b>Protocolo: ${esc(r.protocolo)}</b><br>Status inicial: ${esc(r.status)}</div>
-    <p>Acompanhe a resposta em “Minhas reclamações”.</p>
-    <button onclick="raiz(inicioVig)">VOLTAR AO INÍCIO</button>`, { semVoltar: true });
-  } catch (e) { formulario(k, msgErro(e)); }
-}
-async function minhas() {
-  carregando();
-  try {
-    const d = checar(await sb.from("reclamacoes").select("id,protocolo,categoria,status,created_at,respostas_vigilante(texto,tipo,created_at)").order("created_at", { ascending: false }));
-    tela(`<h1>Minhas reclamações</h1>` + (d.length ? d.map(r => {
-      const u = (r.respostas_vigilante || []).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-      return `<div class="card clic" onclick="ir(()=>detVig('${r.id}'))"><b>${esc(r.protocolo)}</b><br>${esc(r.categoria)} · ${dt(r.created_at)}<br><span class="tag">${esc(r.status)}</span>${u ? `<p>${esc(u.texto.slice(0, 90))}${u.texto.length > 90 ? "…" : ""}</p>` : ""}</div>`;
-    }).join("") : `<div class="card">Você ainda não fez nenhuma reclamação.</div>`));
-  } catch (e) { tela(aviso(msgErro(e)) + `<button onclick="minhas()">TENTAR DE NOVO</button>`); }
-}
-async function detVig(id, flash = "") {
-  carregando();
-  try {
-    const r = checar(await sb.from("reclamacoes").select("*,respostas_vigilante(tipo,texto,created_at),historico_reclamacoes(acao,status_novo,created_at,interna)").eq("id", id).single());
-    const rs = (r.respostas_vigilante || []).sort((a, b) => a.created_at.localeCompare(b.created_at));
-    const ori = rs.filter(x => x.tipo === "orientacao"), fin = rs.filter(x => x.tipo === "final");
-    const hist = (r.historico_reclamacoes || []).filter(h => !h.interna).sort((a, b) => a.created_at.localeCompare(b.created_at));
-    tela(`${flash ? aviso(flash, "s") : ""}<h1>${esc(r.protocolo)}</h1>
-    <div class="card"><b>${esc(r.categoria)}</b><br>Enviada em ${dt(r.created_at)}<br><span class="tag">${esc(r.status)}</span><p>${esc(r.relato)}</p></div>
-    ${ori.length ? `<h2>Orientação do supervisor</h2>${ori.map(x => `<div class="card">${esc(x.texto)}<br><span class="dica">${dt(x.created_at)}</span></div>`).join("")}` : ""}
-    ${fin.length ? `<h2>Resposta final</h2>${fin.map(x => `<div class="card">${esc(x.texto)}<br><span class="dica">${dt(x.created_at)}</span></div>`).join("")}` : ""}
-    <h2>Acompanhamento</h2>${hist.map(h => `<div class="log">${esc(h.acao)}${h.status_novo ? ": " + esc(h.status_novo) : ""}<br><span class="dica">${dt(h.created_at)}</span></div>`).join("")}
-    ${["Resolvida", "Orientação prestada"].includes(r.status) ? `<button class="risco" onclick="reabrirVig('${id}')">O PROBLEMA NÃO FOI RESOLVIDO</button>` : ""}`);
-  } catch (e) { tela(aviso(msgErro(e))); }
-}
-async function reabrirVig(id) {
-  if (!confirm("Informar que o problema não foi resolvido e reabrir a reclamação?")) return;
-  try { checar(await sb.rpc("reabrir_minha", { p: id })); detVig(id, "Reclamação reaberta."); } catch (e) { alert(msgErro(e)); }
-}
-
-// ---------- Supervisor / Preposto / Administrador ----------
+// ---------- Painel (Supervisor, Preposto, Chefe, Administrador) ----------
+let VIG = [], NC = {};
+const nomeV = r => r.v?.nome_guerra || r.v?.nome_completo || r.matricula;
+const dd = s => s ? s.split("-").reverse().join("/") : "";
+const hojeISO = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 async function painel() {
   carregando();
   try {
-    ALL = checar(await sb.from("reclamacoes").select("id,protocolo,matricula,categoria,created_at,status,relato,prazo_retorno,equipe,v:vigilantes_autorizados!reclamacoes_matricula_fkey(nome_guerra)").order("created_at", { ascending: false }).limit(500));
+    ALL = checar(await sb.from("reclamacoes").select("id,chamado,matricula,categoria,created_at,data_chamado,status,equipe,v:vigilantes_autorizados!reclamacoes_matricula_fkey(nome_guerra,nome_completo)").order("created_at", { ascending: false }).limit(500));
     F = {}; desenharPainel();
   } catch (e) { tela(aviso(msgErro(e)) + `<button onclick="painel()">TENTAR DE NOVO</button><button class="sec" onclick="sair()">SAIR</button>`, { semVoltar: true }); }
 }
 function desenharPainel() {
-  const n = s => ALL.filter(r => r.status === s).length;
-  const hoje = new Date().toISOString().slice(0, 10);
-  const venc = ALL.filter(r => r.prazo_retorno && r.prazo_retorno <= hoje && !["Resolvida", "Orientação prestada"].includes(r.status)).length;
+  const n = s => ALL.filter(r => r.status === s).length, sup = me.perfil === "Supervisor";
   tela(`<h1>${esc(me.perfil)}: ${esc(me.nome_guerra || "")}</h1>
-  ${me.perfil !== "Supervisor" ? `<button onclick="ir(relatorio)">📥 BAIXAR RELATÓRIO</button>` : ""}
-  ${me.perfil === "Administrador" ? `<button onclick="ir(adm)">🛠️ ADMINISTRAÇÃO</button>` : ""}
-  <div class="grade">${STATUS.map(s => `<button class="${F.status === s ? "" : "sec"}" onclick="filtrar('status','${s}')"><span class="n">${n(s)}</span>${s}</button>`).join("")}
-  ${me.perfil !== "Supervisor" ? `<button class="sec" onclick="alert('Demandas com prazo vencido ou para hoje: ${venc}')"><span class="n">${venc}</span>Prazo próximo ou vencido</button>` : ""}</div>
+  ${me.perfil !== "Chefe" ? `<button onclick="novoChamado()">➕ NOVO CHAMADO</button>` : ""}
+  <div class="grade" style="grid-template-columns:repeat(3,1fr)">${STATUS.map(s => `<button class="${F.status === s ? "" : "sec"}" onclick="filtrar('status','${s}')"><span class="n">${n(s)}</span>${s}</button>`).join("")}</div>
   <h2>Filtros</h2>
   <select id="fc" onchange="F.cat=this.value;lista()"><option value="">Todas as categorias</option>${CATS.map(c => `<option ${F.cat === c[0] ? "selected" : ""}>${c[0]}</option>`).join("")}</select>
-  ${me.perfil !== "Supervisor" ? `<select id="fe" onchange="F.eq=this.value;lista()" style="margin-top:8px"><option value="">Todas as equipes</option>${[1,2,3,4,5].map(n => `<option ${F.eq === "Equipe " + n ? "selected" : ""}>Equipe ${n}</option>`).join("")}</select>` : ""}
-  <input id="fq" placeholder="Matrícula ou nome de guerra" value="${esc(F.q)}" oninput="F.q=this.value;lista()" style="margin-top:8px">
-  <label for="fd">De</label><input id="fd" type="date" value="${F.de || ""}" onchange="F.de=this.value;lista()">
-  <label for="fa">Até</label><input id="fa" type="date" value="${F.ate || ""}" onchange="F.ate=this.value;lista()">
-  <div id="lista"></div>${me.perfil !== "Chefe" ? `<button class="sec" onclick="ir(redefinir)">🔑 REDEFINIR SENHA DE UM VIGILANTE</button>` : ""}<button class="sec" onclick="ir(() => trocarSenha(false))">🔒 TROCAR MINHA SENHA</button><button class="sec" onclick="painel()">ATUALIZAR</button><button class="sec" onclick="sair()">SAIR</button>
+  ${!sup ? `<select id="fe" onchange="F.eq=this.value;lista()" style="margin-top:8px"><option value="">Todas as equipes</option>${[1, 2, 3, 4, 5].map(k => `<option ${F.eq === "Equipe " + k ? "selected" : ""}>Equipe ${k}</option>`).join("")}</select>` : ""}
+  <input id="fq" placeholder="Chamado, matrícula ou nome" value="${esc(F.q)}" oninput="F.q=this.value;lista()" style="margin-top:8px">
+  <div id="lista"></div>
+  ${!sup ? `<button onclick="ir(relatorio)">📊 RELATÓRIO E GRÁFICOS</button>` : ""}
+  ${me.perfil === "Administrador" ? `<button class="sec" onclick="ir(adm)">🛠️ ADMINISTRAÇÃO</button>` : ""}
+  ${me.perfil === "Preposto" || me.perfil === "Administrador" ? `<button class="sec" onclick="ir(redefinir)">🔑 REDEFINIR SENHA DE UM USUÁRIO</button>` : ""}
+  <button class="sec" onclick="ir(ajuda)">❓ COMO USAR (PASSO A PASSO)</button>
+  <button class="sec" onclick="ir(() => trocarSenha(false))">🔒 TROCAR MINHA SENHA</button>
+  <button class="sec" onclick="painel()">ATUALIZAR</button><button class="sec" onclick="sair()">SAIR</button>
   <p class="centro"><a href="#" onclick="ir(privacidade);return false">Privacidade</a></p>`, { semVoltar: true });
   lista();
 }
@@ -245,51 +175,79 @@ function filtrar(k, v) { F[k] = F[k] === v ? "" : v; desenharPainel(); }
 function lista() {
   const q = (F.q || "").toLowerCase();
   const d = ALL.filter(r => (!F.status || r.status === F.status) && (!F.cat || r.categoria === F.cat) && (!F.eq || r.equipe === F.eq)
-    && (!q || r.matricula.toLowerCase().includes(q) || (r.v?.nome_guerra || "").toLowerCase().includes(q))
-    && (!F.de || r.created_at.slice(0, 10) >= F.de) && (!F.ate || r.created_at.slice(0, 10) <= F.ate));
-  $("#lista").innerHTML = `<h2>${d.length} reclamação(ões)</h2>` + (d.length ? d.map(r =>
-    `<div class="card clic" onclick="ir(()=>detStaff('${r.id}'))"><b>${esc(r.protocolo)}</b> · <span class="tag">${esc(r.status)}</span><br>${esc(r.v?.nome_guerra || "")} (${esc(r.matricula)})<br>${esc(r.categoria)} · ${dt(r.created_at)}${me.perfil !== "Supervisor" ? " · " + esc(r.equipe || "sem equipe") : ""}<p class="dica">${esc(r.relato.slice(0, 100))}${r.relato.length > 100 ? "…" : ""}</p></div>`).join("")
-    : `<div class="card">Nenhuma reclamação encontrada.</div>`);
+    && (!q || String(r.chamado || "").includes(q) || r.matricula.toLowerCase().includes(q) || nomeV(r).toLowerCase().includes(q)));
+  $("#lista").innerHTML = `<h2>${d.length} chamado(s)</h2>` + (d.length ? d.map(r =>
+    `<div class="card clic" onclick="ir(()=>detalhe('${r.id}'))"><b>Chamado# ${esc(r.chamado || "—")}</b> · <span class="tag">${esc(r.status)}</span><br>${esc(nomeV(r))} (${esc(r.matricula)})<br>${esc(r.categoria)} · aberto em ${dd(r.data_chamado)}${me.perfil !== "Supervisor" ? " · " + esc(r.equipe || "sem equipe") : ""}</div>`).join("")
+    : `<div class="card">Nenhum chamado encontrado.</div>`);
 }
-async function detStaff(id, flash = "") {
+
+// ---------- Novo chamado (por cliques) ----------
+async function novoChamado() {
   carregando();
   try {
-    const r = checar(await sb.from("reclamacoes").select("*,v:vigilantes_autorizados!reclamacoes_matricula_fkey(nome_guerra,nome_completo),respostas_vigilante(*),observacoes_internas(*),historico_reclamacoes(*)").eq("id", id).single());
-    const ord = a => (a || []).sort((x, y) => x.created_at.localeCompare(y.created_at));
-    const sup = me.perfil === "Supervisor", pre = me.perfil === "Preposto", leitura = me.perfil === "Chefe";
-    tela(`${flash ? aviso(flash, "s") : ""}<h1>${esc(r.protocolo)}</h1>
-    <div class="card"><b>${esc(r.v?.nome_guerra || "")}</b> (${esc(r.matricula)}) · ${esc(r.v?.nome_completo || "")}<br>${esc(r.categoria)} · ${dt(r.created_at)}${r.data_problema ? "<br>Data do problema: " + dia(r.data_problema) : ""}<br><span class="tag">${esc(r.status)}</span>${r.encaminhado_em ? `<br>Encaminhada em ${dt(r.encaminhado_em)}${r.prazo_retorno ? " · prazo " + dia(r.prazo_retorno) : ""}` : ""}<p>${esc(r.relato)}</p></div>
-    <h2>Respostas ao vigilante</h2>${ord(r.respostas_vigilante).map(x => `<div class="card"><b>${x.tipo === "final" ? "Final" : "Orientação"}</b> (${esc(x.autor)}, ${dt(x.created_at)})<br>${esc(x.texto)}</div>`).join("") || `<p class="dica">Nenhuma ainda.</p>`}
+    VIG = checar(await sb.from("vigilantes_autorizados").select("matricula,nome_completo,nome_guerra,equipe").eq("perfil", "Vigilante").eq("situacao", "Ativo").order("nome_completo").limit(1000));
+    ir(escolherVig);
+  } catch (e) { tela(aviso(msgErro(e)) + `<button onclick="raiz(painel)">VOLTAR</button>`, { semVoltar: true }); }
+}
+function escolherVig() {
+  tela(`<h1>Novo chamado</h1><p><b>1.</b> Toque no vigilante</p><input id="bv" placeholder="Buscar por nome ou matrícula" oninput="listaVig(this.value)"><div id="lv"></div>`);
+  listaVig("");
+}
+function listaVig(t) {
+  const q = t.trim().toLowerCase(), minha = me.equipes || [];
+  const d = (q ? VIG.filter(v => (v.nome_completo + " " + (v.nome_guerra || "") + " " + v.matricula).toLowerCase().includes(q)) : VIG.filter(v => v.equipe && minha.includes(v.equipe))).slice(0, 40);
+  $("#lv").innerHTML = (q ? "" : `<h2>Minha equipe</h2>`) + (d.length ? d.map(v => `<button class="sec" onclick="ir(()=>escCat('${esc(v.matricula)}'))">${esc(v.nome_guerra || v.nome_completo)}<br><small>${esc(v.nome_completo)} · ${esc(v.matricula)}</small></button>`).join("") : `<div class="card">${q ? "Ninguém encontrado." : "Digite o nome ou a matrícula para buscar."}</div>`);
+}
+function escCat(m) {
+  const v = VIG.find(x => x.matricula === m); NC = { m, nome: v.nome_guerra || v.nome_completo };
+  tela(`<h1>Novo chamado</h1><div class="card"><b>${esc(NC.nome)}</b> (${esc(m)})</div><p><b>2.</b> Toque no assunto</p><div class="cats">${CATS.map(([c, i], k) => `<button onclick="ir(()=>dadosChamado(${k}))"><span>${i}</span>${esc(c)}</button>`).join("")}</div>`);
+}
+function dadosChamado(k, erro = "") {
+  NC.k = k; NC.cat = CATS[k][0];
+  tela(`<h1>${CATS[k][1]} ${esc(CATS[k][0])}</h1><div class="card"><b>${esc(NC.nome)}</b> (${esc(NC.m)})</div>${erro ? aviso(erro) : ""}
+  <p><b>3.</b> Dados do chamado</p>
+  <label for="ch">Chamado# (número que o vigilante abriu)</label><input id="ch" inputmode="numeric" placeholder="Ex.: 34153">
+  <label for="dc">Data em que o vigilante abriu o chamado</label><input id="dc" type="date" value="${hojeISO()}">
+  <label for="ob">Observação (opcional)</label><textarea id="ob" style="min-height:90px" maxlength="500"></textarea>
+  <button id="bt" onclick="salvarChamado()">SALVAR CHAMADO</button>`);
+}
+async function salvarChamado() {
+  const ch = $("#ch").value.trim(), dc = $("#dc").value, ob = $("#ob").value.trim();
+  if (!/^\d{1,12}$/.test(ch)) return dadosChamado(NC.k, "Digite só os números do chamado.");
+  if (!dc) return dadosChamado(NC.k, "Escolha a data.");
+  $("#bt").disabled = true;
+  try {
+    const r = checar(await sb.from("reclamacoes").insert({ matricula: NC.m, categoria: NC.cat, chamado: ch, data_chamado: dc, relato: ob || null }).select("chamado").single());
+    tela(`<h1>Pronto!</h1>${aviso("Chamado registrado com sucesso.", "s")}<div class="card"><b>Chamado# ${esc(r.chamado)}</b><br>${esc(NC.nome)} · ${esc(NC.cat)}<br>Situação: Aberto</div><button onclick="pilha=[painel];ir(escolherVig)">REGISTRAR OUTRO CHAMADO</button><button class="sec" onclick="raiz(painel)">VOLTAR AO INÍCIO</button>`, { semVoltar: true });
+  } catch (e) { dadosChamado(NC.k, e?.code === "23505" ? "Já existe um chamado com esse número." : msgErro(e)); }
+}
+
+// ---------- Detalhe do chamado ----------
+async function detalhe(id, flash = "") {
+  carregando();
+  try {
+    const r = checar(await sb.from("reclamacoes").select("*,v:vigilantes_autorizados!reclamacoes_matricula_fkey(nome_guerra,nome_completo),observacoes_internas(*),historico_reclamacoes(*)").eq("id", id).single());
+    const ord = a => (a || []).sort((x, y) => x.created_at.localeCompare(y.created_at)), pode = me.perfil !== "Chefe";
+    tela(`${flash ? aviso(flash, "s") : ""}<h1>Chamado# ${esc(r.chamado || "—")}</h1>
+    <div class="card"><b>${esc(r.v?.nome_guerra || r.v?.nome_completo || "")}</b> (${esc(r.matricula)})<br>${esc(r.v?.nome_completo || "")}<br>${esc(r.categoria)} · ${esc(r.equipe || "sem equipe")}<br>Aberto pelo vigilante em ${dd(r.data_chamado)}<br>Registrado em ${dt(r.created_at)} por ${esc(r.lancado_por || "")}<br><span class="tag">${esc(r.status)}</span>${r.resolvida_em ? `<br>Resolvido em ${dt(r.resolvida_em)}` : ""}${r.relato ? `<p>${esc(r.relato)}</p>` : ""}</div>
+    ${pode ? `<h2>Situação do chamado</h2>${STATUS.map(s => `<button class="${s === r.status ? "" : s === "Resolvido" ? "ok" : "sec"}" onclick="mudar('${id}','${s}')">${s === r.status ? "✔ " : ""}${s.toUpperCase()}</button>`).join("")}` : ""}
     <h2>Observações internas</h2>${ord(r.observacoes_internas).map(x => `<div class="card">${esc(x.texto)}<br><span class="dica">${esc(x.autor)}, ${dt(x.created_at)}</span></div>`).join("") || `<p class="dica">Nenhuma ainda.</p>`}
-    ${leitura ? "" : `<h2>Escrever ao vigilante</h2><textarea id="tx"></textarea>
-    <button onclick="A('${id}','ori')">${sup ? "REGISTRAR ORIENTAÇÃO" : "REGISTRAR RESPOSTA"}</button>
-    <button class="ok" onclick="A('${id}','fim')">RESPONDER E ENCERRAR</button>
-    <h2>Observação interna</h2><textarea id="ob" style="min-height:90px"></textarea>
-    <button class="sec" onclick="A('${id}','obs')">${pre ? "REGISTRAR PROVIDÊNCIA / OBSERVAÇÃO" : "SALVAR OBSERVAÇÃO"}</button>
-    ${sup ? `<h2>Encaminhar ao Preposto</h2><label for="mo">Motivo do encaminhamento</label><input id="mo"><label for="pz">Prazo esperado para retorno</label><input id="pz" type="date"><button onclick="A('${id}','enc')">ENCAMINHAR AO PREPOSTO</button>` : ""}
-    ${pre ? `<button class="sec" onclick="A('${id}','dev')">DEVOLVER AO SUPERVISOR</button>` : ""}
-    <h2>Alterar status</h2><select id="st">${STATUS.map(s => `<option ${s === r.status ? "selected" : ""}>${s}</option>`).join("")}</select>
-    <button class="sec" onclick="A('${id}','st')">SALVAR STATUS</button>
-    ${r.status === "Resolvida" ? `<button class="risco" onclick="A('${id}','reab')">REABRIR DEMANDA</button>` : ""}`}
-    <h2>Histórico</h2>${ord(r.historico_reclamacoes).map(h => `<div class="log">${esc(h.acao)}${h.status_novo ? ": " + esc(h.status_novo) : ""}<br><span class="dica">${esc(h.autor_matricula || "")} · ${dt(h.created_at)}</span></div>`).join("")}`);
+    ${pode ? `<textarea id="ob" style="min-height:90px"></textarea><button class="sec" onclick="obs('${id}')">SALVAR OBSERVAÇÃO</button>
+    <h2>Corrigir o número do chamado</h2><input id="nc" inputmode="numeric" value="${esc(r.chamado)}"><button class="sec" onclick="corrigir('${id}')">SALVAR NÚMERO</button>` : ""}
+    <h2>Histórico</h2>${ord(r.historico_reclamacoes).filter(h => !h.interna).map(h => `<div class="log">${esc(h.acao)}${h.status_novo ? ": " + esc(h.status_novo) : ""}<br><span class="dica">${esc(h.autor_matricula || "")} · ${dt(h.created_at)}</span></div>`).join("")}`);
   } catch (e) { tela(aviso(msgErro(e))); }
 }
-async function A(id, a) {
-  const tx = ($("#tx")?.value || "").trim(), ob = ($("#ob")?.value || "").trim();
-  const up = p => sb.from("reclamacoes").update(p).eq("id", id);
-  const resp = (tipo, t) => sb.from("respostas_vigilante").insert({ reclamacao_id: id, tipo, texto: t });
-  const obs = t => sb.from("observacoes_internas").insert({ reclamacao_id: id, texto: t });
-  try {
-    let ok = "Alteração salva.";
-    if (a === "ori") { if (!tx) return alert("Escreva o texto."); checar(await resp("orientacao", tx)); if (me.perfil === "Supervisor") checar(await up({ status: "Orientação prestada" })); ok = "Orientação registrada."; }
-    else if (a === "fim") { if (!tx) return alert("Escreva a resposta final."); if (!confirm("Enviar a resposta e encerrar esta demanda?")) return; checar(await resp("final", tx)); checar(await up({ status: "Resolvida", resolvida_em: new Date().toISOString() })); ok = "Demanda encerrada."; }
-    else if (a === "obs") { if (!ob) return alert("Escreva a observação."); checar(await obs(ob)); ok = "Observação salva."; }
-    else if (a === "enc") { const mo = $("#mo").value.trim(), pz = $("#pz").value; if (!mo) return alert("Informe o motivo do encaminhamento."); checar(await obs("Motivo do encaminhamento: " + mo)); checar(await up({ status: "Encaminhada ao Preposto", encaminhado_em: new Date().toISOString(), prazo_retorno: pz || null })); ok = "Encaminhada ao Preposto."; }
-    else if (a === "dev") { if (!confirm("Devolver esta demanda ao supervisor?")) return; checar(await up({ status: "Em atendimento pelo supervisor" })); ok = "Devolvida ao supervisor."; }
-    else if (a === "st") { checar(await up({ status: $("#st").value })); ok = "Status alterado."; }
-    else if (a === "reab") { if (!confirm("Reabrir esta demanda?")) return; checar(await up({ status: "Reaberta", resolvida_em: null })); ok = "Demanda reaberta."; }
-    detStaff(id, ok);
-  } catch (e) { alert(msgErro(e)); }
+async function mudar(id, s) {
+  if (s === "Resolvido" && !confirm("Marcar este chamado como resolvido?")) return;
+  try { checar(await sb.from("reclamacoes").update({ status: s, resolvida_em: s === "Resolvido" ? new Date().toISOString() : null }).eq("id", id)); detalhe(id, "Situação alterada para " + s + "."); } catch (e) { alert(msgErro(e)); }
+}
+async function obs(id) {
+  const t = $("#ob").value.trim(); if (!t) return alert("Escreva a observação.");
+  try { checar(await sb.from("observacoes_internas").insert({ reclamacao_id: id, texto: t })); detalhe(id, "Observação salva."); } catch (e) { alert(msgErro(e)); }
+}
+async function corrigir(id) {
+  const c = $("#nc").value.trim(); if (!/^\d{1,12}$/.test(c)) return alert("Digite só os números.");
+  try { checar(await sb.from("reclamacoes").update({ chamado: c }).eq("id", id)); detalhe(id, "Número corrigido."); } catch (e) { alert(e?.code === "23505" ? "Já existe um chamado com esse número." : msgErro(e)); }
 }
 
 // ---------- Senha ----------
@@ -311,12 +269,12 @@ async function salvarSenha(f) {
     if (error) return trocarSenha(f, /fetch|network/i.test(error.message) ? msgErro(error) : "Escolha uma senha diferente da anterior.");
     checar(await sb.rpc("senha_trocada"));
     me.trocar_senha = false;
-    tela(`<h1>Pronto</h1>${aviso("Senha alterada com sucesso.", "s")}<button onclick="raiz(${me.perfil === "Vigilante" ? "inicioVig" : "painel"})">CONTINUAR</button>`, { semVoltar: true });
+    tela(`<h1>Pronto</h1>${aviso("Senha alterada com sucesso.", "s")}<button onclick="raiz(painel)">CONTINUAR</button>`, { semVoltar: true });
   } catch (e) { trocarSenha(f, msgErro(e)); }
 }
 function redefinir(erro = "") {
   tela(`<h1>Redefinir senha</h1>${erro ? aviso(erro) : ""}
-  <p class="dica">Digite a matrícula do vigilante que esqueceu a senha.</p>
+  <p class="dica">Digite a matrícula de quem esqueceu a senha.</p>
   <label for="rm">Matrícula</label><input id="rm" autocapitalize="off">
   <button onclick="redefinirConf()">CONTINUAR</button>`);
 }
@@ -327,14 +285,14 @@ async function redefinirConf() {
   try {
     const r = checar(await sb.from("vigilantes_autorizados").select("matricula,nome_guerra,equipe").eq("matricula", m).maybeSingle());
     if (!r) return redefinir("Matrícula não encontrada na sua equipe.");
-    tela(`<h1>Confirmar</h1><div class="card"><b>${esc(r.nome_guerra || "(ainda sem nome de guerra)")}</b><br>Matrícula ${esc(r.matricula)} · ${esc(r.equipe || "sem equipe")}</div><p>Gerar uma senha provisória para este vigilante?</p><button class="risco" onclick="redefinirOk('${esc(r.matricula)}')">SIM, GERAR SENHA PROVISÓRIA</button>`);
+    tela(`<h1>Confirmar</h1><div class="card"><b>${esc(r.nome_guerra || "(ainda sem nome de guerra)")}</b><br>Matrícula ${esc(r.matricula)} · ${esc(r.equipe || "sem equipe")}</div><p>Gerar uma senha provisória para esta pessoa?</p><button class="risco" onclick="redefinirOk('${esc(r.matricula)}')">SIM, GERAR SENHA PROVISÓRIA</button>`);
   } catch (e) { redefinir(msgErro(e)); }
 }
 async function redefinirOk(m) {
   carregando();
   try {
     const pw = checar(await sb.rpc("redefinir_senha", { p_matricula: m }));
-    tela(`<h1>Senha provisória</h1>${aviso("Senha gerada com sucesso.", "s")}<div class="card centro"><span class="dica">Matrícula ${esc(m)}</span><br><b style="font-size:44px;letter-spacing:.15em">${esc(pw)}</b></div><p>Passe esta senha ao vigilante. <b>Ela aparece só agora.</b> Ao entrar, ele criará uma senha nova.</p><button onclick="raiz(painel)">CONCLUIR</button>`, { semVoltar: true });
+    tela(`<h1>Senha provisória</h1>${aviso("Senha gerada com sucesso.", "s")}<div class="card centro"><span class="dica">Matrícula ${esc(m)}</span><br><b style="font-size:44px;letter-spacing:.15em">${esc(pw)}</b></div><p>Passe esta senha à pessoa. <b>Ela aparece só agora.</b> Ao entrar, ela criará uma senha nova.</p><button onclick="raiz(painel)">CONCLUIR</button>`, { semVoltar: true });
   } catch (e) {
     const t = e?.message || "";
     redefinir(/sem_conta/.test(t) ? "Este vigilante ainda não criou o acesso. Ele deve fazer o primeiro acesso." : /sem_permissao/.test(t) ? "Você não pode redefinir a senha desta matrícula." : msgErro(e));
@@ -346,7 +304,8 @@ const opEq = sel => `<option value="">— nenhuma —</option>${[1, 2, 3, 4, 5].
 function adm() {
   tela(`<h1>Administração</h1>
   <button onclick="ir(cobertura)">🔁 COBERTURA DE FÉRIAS</button>
-  <button onclick="ir(cadastro2)">✏️ EQUIPE OU SITUAÇÃO DE UMA MATRÍCULA</button>`);
+  <button onclick="ir(cadastro2)">✏️ EQUIPE OU SITUAÇÃO DE UMA MATRÍCULA</button>
+  <button onclick="ir(incluir)">➕ INCLUIR VIGILANTE (COBERTURA)</button>`);
 }
 async function cobertura(msg = "") {
   carregando();
@@ -389,56 +348,97 @@ async function cad2Salvar(m) {
   } catch (e) { alert(msgErro(e)); }
 }
 
-// ---------- Relatório (Preposto, Chefe, Administrador) ----------
+// ---------- Incluir matrícula (Administrador) ----------
+function incluir(erro = "", v = {}) {
+  tela(`<h1>Incluir vigilante</h1>${erro ? aviso(erro) : ""}<p class="dica">Para vigilantes de cobertura que vêm de outros postos.</p>
+  <label for="im">Matrícula</label><input id="im" value="${esc(v.m)}" autocapitalize="off">
+  <label for="in">Nome completo</label><input id="in" value="${esc(v.n)}">
+  <label for="ie">Equipe</label><select id="ie">${opEq(v.e || "")}</select>
+  <button onclick="incluirOk()">INCLUIR VIGILANTE</button>`);
+}
+async function incluirOk() {
+  const m = $("#im").value.trim(), n = $("#in").value.trim().replace(/\s+/g, " "), e = $("#ie").value || null, v = { m, n, e };
+  if (!/^[A-Za-z0-9]+$/.test(m)) return incluir("Matrícula: só letras e números.", v);
+  if (n.length < 5) return incluir("Digite o nome completo.", v);
+  try {
+    checar(await sb.from("vigilantes_autorizados").insert({ matricula: m, nome_completo: n, situacao: "Ativo", perfil: "Vigilante", equipe: e }));
+    tela(`<h1>Pronto</h1>${aviso("Vigilante incluído.", "s")}<button onclick="raiz(painel)">CONTINUAR</button>`, { semVoltar: true });
+  } catch (err) { incluir(err?.code === "23505" ? "Esta matrícula já existe." : msgErro(err), v); }
+}
+
+// ---------- Relatório e gráficos (Preposto, Chefe, Administrador) ----------
+let R = null;
 function relatorio(erro = "") {
   const hoje = new Date(); let ops = "";
   for (let i = 0; i < 12; i++) {
     const d = new Date(hoje.getFullYear(), hoje.getMonth() - i, 1);
-    const v = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
     const l = d.toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
-    ops += `<option value="${v}">${l.charAt(0).toUpperCase() + l.slice(1)}</option>`;
+    ops += `<option value="${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}">${l.charAt(0).toUpperCase() + l.slice(1)}</option>`;
   }
-  tela(`<h1>Baixar relatório</h1>${erro ? aviso(erro) : ""}
-  <label for="mes">Mês</label><select id="mes">${ops}</select>
-  <h2>Período</h2>
-  <button onclick="baixar('1')">📅 1ª QUINZENA (dia 1 a 15)</button>
-  <button onclick="baixar('2')">📅 2ª QUINZENA (dia 16 ao fim do mês)</button>
-  <button onclick="baixar('m')">📅 MÊS INTEIRO</button>
-  <p class="dica">O arquivo abre no Excel. Ele traz totais por categoria, status e equipe, e a lista de protocolos. Não mostra nome nem matrícula dos vigilantes, nem o texto das reclamações.</p>`);
+  tela(`<h1>Relatório e gráficos</h1>${erro ? aviso(erro) : ""}<label for="mes">Mês</label><select id="mes">${ops}</select><h2>Período</h2>
+  <button onclick="gerar('1')">📅 1ª QUINZENA (dia 1 a 15)</button>
+  <button onclick="gerar('2')">📅 2ª QUINZENA (dia 16 ao fim do mês)</button>
+  <button onclick="gerar('m')">📅 MÊS INTEIRO</button>
+  <p class="dica">Considera a data em que o vigilante abriu o chamado. Não mostra nome nem matrícula.</p>`);
 }
-async function baixar(t) {
-  const [a, m] = $("#mes").value.split("-").map(Number), mm = String(m).padStart(2, "0");
-  const ini = new Date(a, m - 1, t === "2" ? 16 : 1), fim = t === "1" ? new Date(a, m - 1, 16) : new Date(a, m, 1);
-  const ult = new Date(a, m, 0).getDate();
-  const per = `${t === "2" ? "16" : "01"}/${mm}/${a} a ${t === "1" ? "15" : ult}/${mm}/${a}`;
+const cnt = (d, f, ordem) => { const o = {}; (ordem || []).forEach(k => o[k] = 0); d.forEach(r => { const k = f(r) || "sem equipe"; o[k] = (o[k] || 0) + 1; }); return Object.entries(o); };
+async function gerar(t) {
+  const [a, m] = $("#mes").value.split("-").map(Number), mm = String(m).padStart(2, "0"), ult = new Date(a, m, 0).getDate();
+  const de = `${a}-${mm}-${t === "2" ? "16" : "01"}`, ate = `${a}-${mm}-${t === "1" ? "15" : ult}`;
   carregando();
   try {
     let d = [], p = 0;
     for (;;) {
-      const r = checar(await sb.from("reclamacoes").select("protocolo,created_at,categoria,status,equipe,resolvida_em").gte("created_at", ini.toISOString()).lt("created_at", fim.toISOString()).order("created_at").range(p, p + 999));
+      const r = checar(await sb.from("reclamacoes").select("chamado,data_chamado,created_at,categoria,status,equipe,resolvida_em").gte("data_chamado", de).lte("data_chamado", ate).order("data_chamado").range(p, p + 999));
       d = d.concat(r); if (r.length < 1000) break; p += 1000;
     }
-    if (!d.length) return relatorio("Não há reclamações neste período.");
-    const cnt = f => { const o = {}; d.forEach(r => { const k = f(r) || "sem equipe"; o[k] = (o[k] || 0) + 1; }); return Object.entries(o); };
-    const L = [["Portal do Vigilante - Relatório de reclamações"], ["Período", per], ["Total de reclamações", d.length], [], ["POR CATEGORIA"], ...cnt(r => r.categoria), [], ["POR STATUS"], ...cnt(r => r.status), [], ["POR EQUIPE"], ...cnt(r => r.equipe), [], ["LISTA"], ["Protocolo", "Data de envio", "Categoria", "Status", "Equipe", "Data da resolução"], ...d.map(r => [r.protocolo, dt(r.created_at).replace(",", ""), r.categoria, r.status, r.equipe || "sem equipe", r.resolvida_em ? dt(r.resolvida_em).replace(",", "") : ""])];
-    const csv = "\ufeff" + L.map(l => l.map(c => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\r\n");
-    const nome = `relatorio-portal-vigilante-${a}-${mm}-${t === "m" ? "mes-inteiro" : t + "a-quinzena"}.csv`;
-    const x = document.createElement("a"); x.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); x.download = nome; document.body.appendChild(x); x.click(); x.remove();
-    tela(`<h1>Relatório pronto</h1>${aviso("Relatório baixado: " + d.length + " reclamação(ões).", "s")}<div class="card">Período: ${per}<br>Arquivo: ${esc(nome)}</div><p class="dica">Procure o arquivo na pasta Downloads. Para enviar ao cliente, anexe-o ao e-mail.</p><button onclick="relatorio()">BAIXAR OUTRO PERÍODO</button>`);
+    if (!d.length) return relatorio("Não há chamados neste período.");
+    const hoje = Date.now(), dias = r => Math.floor(((r.resolvida_em ? new Date(r.resolvida_em) : hoje) - new Date(r.data_chamado + "T12:00:00")) / 864e5);
+    const pend = d.filter(r => r.status !== "Resolvido"), maior = pend.length ? Math.max(...pend.map(dias)) : 0;
+    R = { d, dias, per: `${dd(de)} a ${dd(ate)}`, pend: pend.length, res: d.length - pend.length, maior,
+      cat: cnt(d, r => r.categoria, CATS.map(c => c[0])), sta: cnt(d, r => r.status, STATUS), eq: cnt(d, r => r.equipe, ["Equipe 1", "Equipe 2", "Equipe 3", "Equipe 4", "Equipe 5"]).filter(x => x[1] > 0),
+      nome: `relatorio-chamados-${a}-${mm}-${t === "m" ? "mes-inteiro" : t + "a-quinzena"}` };
+    const barras = (t, en) => { const mx = Math.max(1, ...en.map(e => e[1])); return `<h2>${t}</h2>${en.map(([k, v]) => `<div style="margin:6px 0"><div>${esc(k)}: <b>${v}</b></div><div style="background:#d9e4ee;border-radius:6px"><div style="height:18px;border-radius:6px;background:#112c49;width:${Math.round(v / mx * 100)}%"></div></div></div>`).join("")}`; };
+    tela(`<h1>Relatório</h1><div class="card">Período: <b>${R.per}</b><br>Total de chamados: <b>${d.length}</b><br>Pendentes: <b>${R.pend}</b> · Resolvidos: <b>${R.res}</b>${pend.length ? `<br>Mais antigo sem resolver: <b>${maior} dia(s)</b>` : ""}</div>
+    <button onclick="baixarCsv()">📥 BAIXAR PLANILHA (EXCEL)</button><button onclick="baixarPng()">🖼️ BAIXAR GRÁFICOS (IMAGEM)</button>
+    ${barras("Por categoria", R.cat)}${barras("Por situação", R.sta)}${barras("Por equipe", R.eq)}<p class="dica">Os arquivos vão para a pasta Downloads. Anexe ao e-mail para o cliente.</p>`);
   } catch (e) { relatorio(msgErro(e)); }
+}
+function salvarArq(blob, nome) { const x = document.createElement("a"); x.href = URL.createObjectURL(blob); x.download = nome; document.body.appendChild(x); x.click(); x.remove(); }
+function baixarCsv() {
+  const L = [["Portal do Vigilante - Relatório de chamados"], ["Período", R.per], ["Total de chamados", R.d.length], ["Pendentes", R.pend], ["Resolvidos", R.res], [], ["POR CATEGORIA"], ...R.cat, [], ["POR SITUAÇÃO"], ...R.sta, [], ["POR EQUIPE"], ...R.eq, [], ["LISTA"],
+    ["Chamado#", "Abertura do chamado", "Registrado em", "Categoria", "Situação", "Equipe", "Resolvido em", "Dias (até resolver ou até hoje)"],
+    ...R.d.map(r => [r.chamado, dd(r.data_chamado), dt(r.created_at).replace(",", ""), r.categoria, r.status, r.equipe || "sem equipe", r.resolvida_em ? dt(r.resolvida_em).replace(",", "") : "", R.dias(r)])];
+  const csv = "\ufeff" + L.map(l => l.map(c => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\r\n");
+  salvarArq(new Blob([csv], { type: "text/csv;charset=utf-8" }), R.nome + ".csv");
+}
+function baixarPng() {
+  const G = [["Por categoria", R.cat], ["Por situação", R.sta], ["Por equipe", R.eq]], W = 1200, H = 260 + G.reduce((s, g) => s + 70 + 46 * g[1].length, 0) + 40;
+  const c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d");
+  x.fillStyle = "#fff"; x.fillRect(0, 0, W, H); x.fillStyle = "#112c49"; x.fillRect(0, 0, W, 110); x.fillStyle = "#6bb5e1"; x.fillRect(0, 110, W, 8);
+  x.fillStyle = "#fff"; x.font = "bold 38px sans-serif"; x.fillText("PORTAL do vigilante — Relatório de chamados", 40, 70);
+  x.fillStyle = "#14212e"; x.font = "28px sans-serif"; x.fillText("Período: " + R.per, 40, 170); x.fillText(`Total: ${R.d.length}   |   Pendentes: ${R.pend}   |   Resolvidos: ${R.res}`, 40, 212);
+  let y = 270;
+  G.forEach(([t, en]) => {
+    x.fillStyle = "#112c49"; x.font = "bold 30px sans-serif"; x.fillText(t, 40, y); y += 24;
+    const mx = Math.max(1, ...en.map(e => e[1]));
+    en.forEach(([k, v]) => { y += 46; x.fillStyle = "#14212e"; x.font = "24px sans-serif"; x.fillText(k, 40, y); x.fillStyle = "#112c49"; const w = Math.round(v / mx * 520); x.fillRect(420, y - 26, Math.max(w, 2), 32); x.fillStyle = "#14212e"; x.fillText(String(v), 432 + w, y); });
+    y += 46;
+  });
+  c.toBlob(b => salvarArq(b, R.nome + ".png"));
 }
 
 // ---------- Ajuda (passo a passo) ----------
 const AJUDA = {
-  pa: ["Primeiro acesso (só uma vez)", ["Abra o link do portal no navegador do celular.", "Toque em “CRIAR MEU ACESSO (PRIMEIRO ACESSO)”.", "Digite a sua matrícula.", "Escreva o seu nome de guerra, só com letras.", "Toque na sua equipe, a do seu supervisor.", "Crie uma senha com pelo menos 6 caracteres e repita a senha.", "Toque em “CRIAR MEU ACESSO”. Depois é só entrar com matrícula e senha."], "Esqueceu a senha? Procure o seu supervisor."],
-  fr: ["Fazer uma reclamação", ["Entre com a sua matrícula e a sua senha.", "Toque em “FAZER RECLAMAÇÃO”.", "Toque no assunto: pagamento, vale-transporte, vale-alimentação…", "Explique rapidamente o que aconteceu.", "Marque “Confirmo que as informações são verdadeiras.”", "Toque em “ENVIAR RECLAMAÇÃO” e anote o protocolo."], "O seu supervisor é o primeiro a ajudar."],
-  vr: ["Ver a resposta", ["Entre e toque em “MINHAS RECLAMAÇÕES”.", "Toque na reclamação para abrir.", "Leia a orientação do supervisor ou a resposta final.", "Se o problema não foi resolvido, toque em “O PROBLEMA NÃO FOI RESOLVIDO”."], "Só você, o seu supervisor, o Preposto e a administração veem a sua reclamação."]
+  pa: ["Primeiro acesso (só uma vez)", ["Abra o link do portal no navegador do celular.", "Toque em “CRIAR MEU ACESSO (PRIMEIRO ACESSO)”.", "Digite a sua matrícula.", "Escreva o seu nome de guerra, só com letras.", "Crie uma senha com pelo menos 6 caracteres e repita a senha.", "Toque em “CRIAR MEU ACESSO”. Depois é só entrar com matrícula e senha."], "Esqueceu a senha? Procure o Preposto ou o administrador."],
+  fr: ["Registrar um chamado", ["Toque em “NOVO CHAMADO”.", "Toque no nome do vigilante. Se não aparecer, digite o nome ou a matrícula na busca.", "Toque no assunto: atraso de pagamento, vale-alimentação, vale-transporte, pensão alimentícia, descontos indevidos ou outros.", "Digite o número do chamado que o vigilante abriu na empresa (Chamado#).", "Confira a data em que ele abriu o chamado.", "Toque em “SALVAR CHAMADO”."], "Registre enquanto estiver atendendo o vigilante. É mais rápido e mais exato."],
+  vr: ["Acompanhar e encerrar", ["Na tela inicial, toque em Aberto, Em andamento ou Resolvido para filtrar.", "Toque no chamado para abrir.", "Em “Situação do chamado”, toque em EM ANDAMENTO enquanto você acompanha.", "Quando a empresa resolver, toque em RESOLVIDO e confirme.", "Para anotar algo só da supervisão, use “Observações internas”."], "Digitou o número errado? Corrija em “Corrigir o número do chamado”."]
 };
 function ajuda() {
   tela(`<h1>Como usar</h1><p class="dica">Escolha o que você quer saber:</p>
   <button onclick="ir(()=>ajudaTela('pa'))">1. PRIMEIRO ACESSO</button>
-  <button onclick="ir(()=>ajudaTela('fr'))">2. FAZER UMA RECLAMAÇÃO</button>
-  <button onclick="ir(()=>ajudaTela('vr'))">3. VER A RESPOSTA</button>`);
+  <button onclick="ir(()=>ajudaTela('fr'))">2. REGISTRAR UM CHAMADO</button>
+  <button onclick="ir(()=>ajudaTela('vr'))">3. ACOMPANHAR E ENCERRAR</button>`);
 }
 function ajudaTela(k) {
   const [t, passos, nota] = AJUDA[k];
